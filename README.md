@@ -1,14 +1,61 @@
-# Welcome to your CDK TypeScript project
+# fargate-sample
 
-This is a blank project for CDK development with TypeScript.
+CDK で作る Fargate サンプル（最小コスト構成）
 
-The `cdk.json` file tells the CDK Toolkit how to execute your app.
+## 構成
 
-## Useful commands
+```
+VPC (Public Subnet x2 AZ)
+  └── ECS Cluster
+        └── Fargate Service (タスク数: 1)
+              └── nginx:alpine コンテナ (0.25vCPU / 512MB)
+                    └── ポート 80 公開（パブリック IP 直接アクセス）
+```
 
-* `npm run build`   compile typescript to js
-* `npm run watch`   watch for changes and compile
-* `npm run test`    perform the jest unit tests
-* `npx cdk deploy`  deploy this stack to your default AWS account/region
-* `npx cdk diff`    compare deployed stack with current state
-* `npx cdk synth`   emits the synthesized CloudFormation template
+**コスト削減ポイント**
+- NATゲートウェイなし（Public Subnet に直接配置）
+- ALBなし（パブリック IP で直接アクセス）
+- 最小スペック: 0.25 vCPU / 512 MB
+- ログ保持: 1週間のみ
+
+## デプロイ手順
+
+```bash
+# 初回のみ: CDK Bootstrap
+npx cdk bootstrap
+
+# デプロイ
+npx cdk deploy
+
+# 差分確認
+npx cdk diff
+```
+
+## アクセス方法
+
+デプロイ後、タスクのパブリック IP を確認して curl でアクセス:
+
+```bash
+# タスク ARN を取得
+aws ecs list-tasks --cluster fargate-sample-cluster
+
+# パブリック IP を確認
+aws ecs describe-tasks \
+  --cluster fargate-sample-cluster \
+  --tasks <タスクARN> \
+  --query 'tasks[0].attachments[0].details[?name==`networkInterfaceId`].value' \
+  --output text | xargs -I{} \
+  aws ec2 describe-network-interfaces \
+  --network-interface-ids {} \
+  --query 'NetworkInterfaces[0].Association.PublicIp' \
+  --output text
+
+# HTTP アクセス確認
+curl http://<パブリックIP>/
+```
+
+## 後片付け
+
+```bash
+npx cdk destroy
+```
