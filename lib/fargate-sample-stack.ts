@@ -29,13 +29,13 @@ export class FargateSampleStack extends cdk.Stack {
     // -------------------------------------------------------
     const sg = new ec2.SecurityGroup(this, 'FargateSg', {
       vpc,
-      description: 'Fargate タスク用 セキュリティグループ',
+      description: 'Fargate task security group',
       allowAllOutbound: true,
     });
     sg.addIngressRule(
       ec2.Peer.anyIpv4(),
       ec2.Port.tcp(80),
-      'HTTP アクセスを許可'
+      'Allow HTTP access'
     );
 
     // -------------------------------------------------------
@@ -92,7 +92,7 @@ export class FargateSampleStack extends cdk.Stack {
     const service = new ecs.FargateService(this, 'FargateService', {
       cluster,
       taskDefinition: taskDef,
-      desiredCount: 1,
+      desiredCount: 0,
       securityGroups: [sg],
       // Public Subnet に配置
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
@@ -106,17 +106,17 @@ export class FargateSampleStack extends cdk.Stack {
     // -------------------------------------------------------
     new cdk.CfnOutput(this, 'ClusterName', {
       value: cluster.clusterName,
-      description: 'ECS クラスター名',
+      description: 'ECS cluster name',
     });
 
     new cdk.CfnOutput(this, 'ServiceName', {
       value: service.serviceName,
-      description: 'Fargate サービス名',
+      description: 'Fargate service name',
     });
 
     new cdk.CfnOutput(this, 'HowToGetIp', {
-      value: 'aws ecs list-tasks --cluster fargate-sample-cluster でタスクARNを取得し、aws ecs describe-tasks で publicIp を確認してください',
-      description: 'パブリック IP の確認方法',
+      value: 'Run scripts/get-ip.sh to get the public IP and curl the Fargate task',
+      description: 'How to get public IP of the Fargate task',
     });
   }
 }

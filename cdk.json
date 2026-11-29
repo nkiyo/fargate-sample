@@ -1,4 +1,5 @@
 {
+  "disableTelemetry": true,
   "app": "npx ts-node --prefer-ts-exts bin/fargate-sample.ts",
   "watch": {
     "include": [
