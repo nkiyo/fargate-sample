@@ -92,7 +92,7 @@ export class FargateSampleStack extends cdk.Stack {
     const service = new ecs.FargateService(this, 'FargateService', {
       cluster,
       taskDefinition: taskDef,
-      desiredCount: 0,
+      desiredCount: 1,
       securityGroups: [sg],
       // Public Subnet に配置
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
