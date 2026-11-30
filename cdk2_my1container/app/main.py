@@ -6,7 +6,7 @@ app = FastAPI()
 @app.get("/")
 def root():
     """curl からのリクエストに応答するエンドポイント"""
-    return {"message": "Hello from Fargate!"}
+    return {"message": "Hello from Fargate222!"}
 
 
 @app.get("/health")
