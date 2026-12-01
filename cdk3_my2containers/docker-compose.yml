@@ -1,0 +1,18 @@
+services:
+  # コンテナ1: リクエストを受けてコンテナ2へ転送する
+  container1:
+    build: ./container1
+    container_name: container1
+    ports:
+      - "8000:8000"
+    environment:
+      # docker-compose のサービス名で名前解決できる
+      CONTAINER2_URL: http://container2:8000
+    depends_on:
+      - container2
+
+  # コンテナ2: 受信したリクエストに応答する
+  container2:
+    build: ./container2
+    container_name: container2
+    # 外部には公開しない(コンテナ1からのみアクセス)
