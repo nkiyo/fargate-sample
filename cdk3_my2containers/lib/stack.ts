@@ -31,25 +31,26 @@ export class My2ContainersStack extends cdk.Stack {
     // コンテナ2用のセキュリティグループ(private subnet / AZ-b)
     const sgContainer2 = new ec2.SecurityGroup(this, "SgContainer2", {
       vpc,
-      description: "コンテナ2用: コンテナ1からの8000番のみ許可",
+      // コンテナ2用の説明(AWSはGroupDescriptionに非ASCIIを許可しないため英語表記)
+      description: "container2: allow port 8000 from container1 only",
       allowAllOutbound: true,
     });
     const sgContainer1 = new ec2.SecurityGroup(this, "SgContainer1", {
       vpc,
-      description: "コンテナ1用: 外部からの8000番とコンテナ2へのアウトバウンドを許可",
+      description: "container1: allow inbound 8000 and outbound to container2",
       allowAllOutbound: true,
     });
     // 外部(リクエスト元)からコンテナ1の8000番へのアクセスを許可
     sgContainer1.addIngressRule(
       ec2.Peer.anyIpv4(),
       ec2.Port.tcp(8000),
-      "外部からのHTTPアクセス"
+      "HTTP access from the internet"
     );
     // コンテナ1からコンテナ2の8000番へのアクセスを許可
     sgContainer2.addIngressRule(
       ec2.SecurityGroup.fromSecurityGroupId(this, "SgContainer1Ref", sgContainer1.securityGroupId),
       ec2.Port.tcp(8000),
-      "コンテナ1からのアクセス"
+      "access from container1"
     );
 
     // ECSクラスター(デフォルトのCloudMap名前空間として private DNS "local" を作成)

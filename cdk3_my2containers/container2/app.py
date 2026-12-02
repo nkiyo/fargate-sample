@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         body = json.dumps({
-            "message": "hello from container-2!!!!",
+            "message": "hello from container-2ZZZ",
             "path": self.path,
         }).encode()
         self.send_response(200)
