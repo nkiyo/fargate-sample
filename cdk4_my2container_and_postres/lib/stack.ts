@@ -146,6 +146,14 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
     //           new cdk.CustomResource(this, "DbInitResource", { serviceToken: provider.serviceToken });
     //     これを追加すると、スタック作成・更新時に CloudFormation がこのLambdaをコールし、
     //     テーブル作成などの初期化処理が自動的に実行される。現時点ではこのコードは未実装。
+    // Q2 : container2 が 初回はレコードを追加しようとする（？）が、テーブルが無いので必ず失敗する？
+    //      container1にリクエストを送る前に、手動でLambdaを実行した方がいい？
+    // A2 : 失敗しない。container2/app.py の /data エンドポイントは
+    //      「テーブルが存在しなければ CREATE TABLE + INSERT してから SELECT する」
+    //      実装になっているので、初回リクエスト時に自分でテーブルを作成・データ投入する。
+    //      dbInitLambda は現状 Custom Resource に紐付いていないので実行されないが、
+    //      なくても動く。ただし Lambda を Custom Resource 化した場合はデプロイ時に
+    //      テーブルが作成済みになるので二重作成チェック（EXISTS）が意味を持つ。
     const dbInitLambda = new lambda.Function(this, "DbInitFunction", {
       runtime: lambda.Runtime.PYTHON_3_12,
       handler: "index.handler",
@@ -230,7 +238,15 @@ def handler(event, context):
     dbSecret.grantRead(dbInitLambda);
 
     // ============ ECSクラスター ============
-
+    // Q2 : ECSクラスターとECSサービスの役割分担は？
+    // A2 : クラスター … コンテナを動かすための「実行基盤」のグループ定義。
+    //      VPC・CloudMap名前空間などのインフラ設定を持ち、
+    //      Fargate の場合は実態としてはリソースプールへの論理的な紐付け。
+    //      サービス … そのクラスター上で「何のコンテナを何個動かし続けるか」を管理する単位。
+    //      desiredCount の維持（落ちたら再起動）、ローリングデプロイ、
+    //      CloudMap へのIPの登録・削除、SG・サブネットの割り当てを担う。
+    //      タスク定義（TaskDefinition）はコンテナのイメージ・CPU・メモリなどの「仕様書」で、
+    //      サービスがその仕様書を元にタスク（実際のコンテナ）を起動する。
     const cluster = new ecs.Cluster(this, "Cluster", {
       vpc,
       defaultCloudMapNamespace: {
