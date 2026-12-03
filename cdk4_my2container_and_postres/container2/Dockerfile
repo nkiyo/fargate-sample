@@ -14,8 +14,10 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 COPY app.py .
 
-# psycopg2 (PostgreSQL用Pythonドライバ)をインストール
-RUN python -m pip install psycopg2-binary
+# uv管理のPython 3.12でvenvを作成し、psycopg2 (PostgreSQL用Pythonドライバ)をインストール
+RUN uv venv /app/.venv --python 3.12 \
+    && uv pip install --python /app/.venv/bin/python psycopg2-binary
+ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 CMD ["python", "app.py"]

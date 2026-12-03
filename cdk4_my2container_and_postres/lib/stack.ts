@@ -27,6 +27,9 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
       availabilityZones: [az1],
     });
     // Aurora と コンテナ2用: isolated subnet(両AZから選択 - 高可用性のため)
+    // Q : どいういうAZを何個返すのか？
+    // A : maxAzs: 2 で2つのAZを指定しているので、PRIVATE_ISOLATEDサブネットを2個（AZ-a と AZ-c の各1つ）返す。
+    //     AZ指定なしで selectSubnets すると、VPC内の該当タイプのサブネット全件が対象になる。
     const isolatedSubnets = vpc.selectSubnets({
       subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
     });
@@ -46,6 +49,11 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
     });
 
     // コンテナ2用セキュリティグループ(private subnet / AZ-b)
+    // Q : Ingress側はどういう設定になるのか？
+    // A : この定義自体はIngressを一切許可しない。allowAllOutbound: true はEgressの全許可のみ。
+    //     Ingressは後続の sgContainer2.addIngressRule(...) で「sgContainer1 からの TCP:8000」を追加しており、
+    //     結果として「コンテナ1からの8000番着信 + アウトバウンド全許可」という設定になる。
+    //     （注）Auroraへの5432はOutbound側なのでこのSG設定で足りている。
     const sgContainer2 = new ec2.SecurityGroup(this, "SgContainer2", {
       vpc,
       description: "container2: allow port 8000 from container1 and PostgreSQL to Aurora",
@@ -71,6 +79,10 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
       ec2.SecurityGroup.fromSecurityGroupId(
         this,
         "SgContainer1Ref",
+        // Q : sgContainer1 がついてるENIからの通信のみ受け付けるという意味？
+        // A : その通り。セキュリティグループをIngressのSourceに指定すると、
+        //     「そのSGがアタッチされたENIからの通信」だけを許可する（SG IDベースの参照）。
+        //     IPレンジ指定と違い、コンテナ1のENIのIPが変わっても追従する。
         sgContainer1.securityGroupId
       ),
       ec2.Port.tcp(8000),
@@ -92,7 +104,7 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
 
     const dbCluster = new rds.DatabaseCluster(this, "AuroraCluster", {
       engine: rds.DatabaseClusterEngine.auroraPostgres({
-        version: rds.AuroraPostgresEngineVersion.VER_16_6,
+        version: rds.AuroraPostgresEngineVersion.VER_16_13,
       }),
       // 最安設定：Serverless v2
       writer: rds.ClusterInstance.serverlessV2("writer", {
@@ -105,6 +117,12 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
       serverlessV2MaxCapacity: 1,
       
       vpc,
+      // Q : この複数のサブネットを、どのように使われるのか。AZ障害があったら別のAZに移動するとか？
+      // A : Auroraの書き込みインスタンス(writer)は、このサブネット群のうち1つのAZに配置される。
+      //     複数サブネットを渡すのは「クラスターが利用できるAZの候補」を指定するためで、
+      //     AZ障害時は writer のフェイルオーバー先としてもう一方のAZが使える（readers: [] なので
+      //     フェイルオーバー先インスタンスは起動に時間がかかる。本当のHAにするにはリーダーレプリカが必要）。
+      //     また subnet group として両方のサブネットが登録されるため、後からリーダーを追加すれば別AZに置ける。
       vpcSubnets: isolatedSubnets,
       securityGroups: [sgAurora],
       
@@ -120,7 +138,14 @@ export class My2ContainersAndPostgresStack extends cdk.Stack {
     }
 
     // ============ DB 初期化用Lambda関数 ============
-
+    // Q : 何故、このlambdaが初期化時に実行されるのか？
+    // A : 現状のコードでは、このLambdaは「定義」されているだけで実行されない。
+    //     CloudFormationのデプロイ時に自動実行させるには、CDK の custom.Provider を使って
+    //     「Custom Resource」としてスタックに組み込む必要がある。
+    //       例: const provider = new custom.Provider(this, "DbInitProvider", { onEventHandler: dbInitLambda });
+    //           new cdk.CustomResource(this, "DbInitResource", { serviceToken: provider.serviceToken });
+    //     これを追加すると、スタック作成・更新時に CloudFormation がこのLambdaをコールし、
+    //     テーブル作成などの初期化処理が自動的に実行される。現時点ではこのコードは未実装。
     const dbInitLambda = new lambda.Function(this, "DbInitFunction", {
       runtime: lambda.Runtime.PYTHON_3_12,
       handler: "index.handler",
@@ -190,6 +215,13 @@ def handler(event, context):
         DB_PORT: "5432",
         DB_NAME: "appdb",
         DB_USER: dbSecret.secretValueFromJson("username").toString(),
+        // Q : 誰がusernameやpasswordを決めるのだろう？
+        // A : CDKの DatabaseCluster が、マスターユーザーの認証情報を自動生成して
+        //     Secrets Manager に保存している（stack.tsのこのコードでは credentials を
+        //     明示指定していないため、CDKのデフォルト挙動）。
+        //     username は "postgres"（CDKデフォルト）、password はランダム生成文字列。
+        //     secretValueFromJson("username") / ("password") は、そのSecrets Managerに
+        //     保存済みの値をデプロイ時ではなくLambda起動時に読み取っている。
         DB_PASSWORD: dbSecret.secretValueFromJson("password").toString(),
       },
     });
@@ -242,6 +274,7 @@ def handler(event, context):
       }),
     });
 
+
     const container2Service = new ecs.FargateService(this, "Container2Service", {
       cluster,
       serviceName: "container2",
@@ -252,6 +285,13 @@ def handler(event, context):
       securityGroups: [sgContainer2],
       cloudMapOptions: {
         name: "container2",
+        // Q : この下2行の設定項目の意味は？
+        // A : dnsRecordType: A … Cloud Map に登録するDNSレコードのタイプ。
+        //     "A" はコンテナ2のタスクENIのIPv4アドレスをそのまま登録する指定
+        //     （SRV にすると "service-name._proto" 形式で名前解決する、A だとSRVレコードは作らない）。
+        //     dnsTtl: 10秒 … そのAレコードのTTL。コンテナ2が再デプロイなどでIPが変わっても
+        //     10秒で古いIPのキャッシュが切れるので、container1 側の名前解決がすぐ新IPに追従する。
+        //     Fargate のタスクは再起動のたびにIPが変わるため、短めに設定するのが定石。
         dnsRecordType: servicediscovery.DnsRecordType.A,
         dnsTtl: cdk.Duration.seconds(10),
       },
@@ -272,6 +312,12 @@ def handler(event, context):
         // CloudMapで解決できるコンテナ2のURL
         CONTAINER2_URL: "http://container2.local:8000",
       },
+      // Q : この設定で、どんなログ出力されるのか
+      // A : コンテナ1の標準出力(stdout)/標準エラー出力(stderr)が CloudWatch Logs の
+      //     /aws/ecs/container1-container1/<タスクID> に送られる
+      //     （streamPrefix "container1" がログストリーム名の先頭に付き、コンテナ名・タスクIDと組み合わされる）。
+      //     例えば container1 のアプリが print() や logging で出した内容がそのまま記録され、
+      //     ECS コンソールの「Logs」タブや CloudWatch Logs コンソールから確認できる。
       logging: ecs.LogDriver.awsLogs({
         streamPrefix: "container1",
       }),

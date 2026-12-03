@@ -58,7 +58,7 @@ cdk3 をベースに、以下の構成を実装したプロジェクトです。
   - 環境変数で PostgreSQL 接続情報を受け取る
 
 ### 3. Aurora Serverless v2 (PostgreSQL)
-- **バージョン**: PostgreSQL 16.6（最新安定版）
+- **バージョン**: PostgreSQL 16.13（ap-northeast-1で利用可能な16系最新）
 - **配置**: Private Subnet (コンテナ2と同じAZ)
 - **最安設定**:
   - インスタンスクラス: `db.serverless`
